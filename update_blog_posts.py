@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 
+import html as _html
+import json
 import os
+import urllib.request
 import feedparser
 import re
 from datetime import datetime
@@ -236,6 +239,43 @@ def generate_curated_themes_html(curated_data, base_url="https://blog.zepedro.co
     return html
 
 
+CATALOG_URL = "https://raw.githubusercontent.com/zepedrosilva/plugins/main/.claude-plugin/marketplace.json"
+HUB_URL = "https://zepedro.com/plugins/"
+
+
+def load_catalog(url=CATALOG_URL):
+    """the plugins catalog, or None when it cannot be fetched (the Tools section is then left as it is)"""
+    try:
+        with urllib.request.urlopen(url, timeout=20) as r:
+            return json.load(r)
+    except Exception as e:
+        print(f"Warning: could not fetch the plugins catalog: {e}")
+        return None
+
+
+def generate_tools_html(catalog):
+    """HTML rows for the Tools section, one per plugin in the catalog, in the post-row style"""
+    html = '      <div class="blog-list">\n'
+    for p in catalog.get('plugins', []):
+        e = _html.escape
+        url = p.get('homepage') or HUB_URL
+        html += (f'        <a class="post" href="{e(url)}"><span class="post-date">{e(p.get("category", "plugin"))}</span>'
+                 f'<div class="post-body"><span class="post-title">{e(p.get("displayName") or p["name"])}</span>'
+                 f'<p class="post-excerpt">{e(p.get("description", ""))}</p></div><span class="post-arrow">↗</span></a>\n')
+    html += '      </div>'
+    return html
+
+
+def update_tools(content, catalog):
+    """replace the Tools section between its placeholders; unchanged when the catalog or a placeholder is missing"""
+    start = '<!-- TOOLS_PLACEHOLDER - Do not remove this comment -->'
+    end = '<!-- /TOOLS_PLACEHOLDER -->'
+    if not catalog or start not in content or end not in content:
+        return content
+    return re.sub(re.escape(start) + r'.*?' + re.escape(end),
+                  lambda m: f'{start}\n{generate_tools_html(catalog)}\n          {end}', content, flags=re.DOTALL)
+
+
 def update_html(posts):
     try:
         with open('index.html', 'r', encoding='utf-8') as f:
@@ -263,6 +303,8 @@ def update_html(posts):
                 new_content,
                 flags=re.DOTALL
             )
+
+    new_content = update_tools(new_content, load_catalog())
 
     spotlight_placeholder = '<!-- BLOG_SPOTLIGHT_PLACEHOLDER - Do not remove this comment -->'
     list_placeholder = '<!-- BLOG_POSTS_PLACEHOLDER - Do not remove this comment -->'
